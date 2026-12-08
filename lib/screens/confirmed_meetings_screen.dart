@@ -143,7 +143,7 @@ class ConfirmedMeetingCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!isPast)
+              if (!isPast && store.isOwnerOf(meeting.teamId))
                 PopupMenuButton<String>(
                   padding: EdgeInsets.zero,
                   icon: const Icon(Icons.more_vert, color: Colors.grey),

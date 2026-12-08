@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import '../models/app_notification.dart';
 import '../models/app_user.dart';
 import '../models/confirmed_meeting.dart';
 import '../models/meeting_condition.dart';
@@ -30,6 +31,7 @@ enum JoinTeamResult { joined, alreadyJoined, notFound }
 /// - teams/{teamId}                  팀 정보, memberIds, 추천 조건
 /// - teams/{teamId}/meetings/{id}    확정된 모임
 /// - inviteCodes/{code}              참여 코드 → teamId
+/// - users/{uid}/notifications/{id}  앱 안 알림 (팀원이 보내고 본인만 읽음)
 class AppStore extends ChangeNotifier {
   AppStore._();
 
@@ -53,6 +55,8 @@ class AppStore extends ChangeNotifier {
 
   StreamSubscription? _titlesSub;
   StreamSubscription? _teamsSub;
+  StreamSubscription? _notificationsSub;
+  List<AppNotification> _notifications = [];
   final Map<String, StreamSubscription> _userSubs = {};
   final Map<String, StreamSubscription> _scheduleSubs = {};
   final Map<String, StreamSubscription> _meetingSubs = {};
@@ -111,6 +115,18 @@ class AppStore extends ChangeNotifier {
           notifyListeners();
         }, onError: _report);
 
+    _notificationsSub = _myRef
+        .collection('notifications')
+        .orderBy('createdAt', descending: true)
+        .limit(50)
+        .snapshots()
+        .listen((snap) {
+          _notifications = [
+            for (final d in snap.docs) AppNotification.fromMap(d.id, d.data()),
+          ];
+          notifyListeners();
+        }, onError: _report);
+
     _teamsSub = _db
         .collection('teams')
         .where('memberIds', arrayContains: user.uid)
@@ -129,11 +145,14 @@ class AppStore extends ChangeNotifier {
     final subs = [
       ?_titlesSub,
       ?_teamsSub,
+      ?_notificationsSub,
       ..._userSubs.values,
       ..._scheduleSubs.values,
       ..._meetingSubs.values,
     ];
     _titlesSub = null;
+    _notificationsSub = null;
+    _notifications = [];
     _teamsSub = null;
     _userSubs.clear();
     _scheduleSubs.clear();
@@ -549,6 +568,25 @@ class AppStore extends ChangeNotifier {
         'joiningTeam': teamId,
       });
     await batch.commit();
+
+    // 기존 팀원들에게 알림 (실패해도 참여는 완료된 상태)
+    try {
+      final teamSnap = await _db.collection('teams').doc(teamId).get();
+      final members = (teamSnap.data()?['memberIds'] as List? ?? [])
+          .cast<String>();
+      final notifyBatch = _db.batch();
+      _addNotifications(
+        notifyBatch,
+        to: members,
+        type: NotificationType.memberJoined,
+        teamId: teamId,
+        teamName: teamName ?? '',
+        message: '${me.name}님이 ${teamName ?? '팀'}에 참여했어요.',
+      );
+      await notifyBatch.commit();
+    } catch (e) {
+      debugPrint('참여 알림 실패: $e');
+    }
     return (JoinTeamResult.joined, teamId, teamName);
   }
 
@@ -592,18 +630,128 @@ class AppStore extends ChangeNotifier {
     final batch = _db.batch()
       ..update(teamRef, {
         'memberIds': FieldValue.arrayRemove([uid]),
+        'readyMemberIds': FieldValue.arrayRemove([uid]),
         if (team.ownerId == uid) 'ownerId': remaining.first,
       })
       ..update(_myRef, myUpdate);
+    // 나가기 전(같은 batch)에 남은 팀원에게 알림
+    _addNotifications(
+      batch,
+      to: remaining,
+      type: NotificationType.memberLeft,
+      teamId: teamId,
+      teamName: team.name,
+      message: team.ownerId == uid
+          ? '${me.name}님이 ${team.name}에서 나가 ${userName(remaining.first)}님이 팀장이 되었어요.'
+          : '${me.name}님이 ${team.name}에서 나갔어요.',
+    );
     await batch.commit();
   }
 
+  /// 내가 이 팀의 팀장인지
+  bool isOwnerOf(String teamId) => _teams[teamId]?.ownerId == _uid;
+
+  /// 추천 조건 저장 (팀장만)
   void saveCondition(String teamId, MeetingCondition condition) {
+    if (!isOwnerOf(teamId)) return;
     _fire(
       _db.collection('teams').doc(teamId).update({
         'condition': condition.toMap(),
       }),
     );
+  }
+
+  /// 내 일정 입력 완료 표시 / 해제
+  void setScheduleReady(String teamId, bool ready) {
+    final team = _teams[teamId];
+    if (team == null) return;
+    final batch = _db.batch()
+      ..update(_db.collection('teams').doc(teamId), {
+        'readyMemberIds': ready
+            ? FieldValue.arrayUnion([_uid])
+            : FieldValue.arrayRemove([_uid]),
+      });
+    if (ready && team.ownerId != _uid) {
+      _addNotifications(
+        batch,
+        to: [team.ownerId],
+        type: NotificationType.scheduleReady,
+        teamId: teamId,
+        teamName: team.name,
+        message: '${me.name}님이 ${team.name}의 일정 입력을 완료했어요.',
+      );
+    }
+    _fire(batch.commit());
+  }
+
+  /// 팀장: 일정 입력을 완료하지 않은 팀원에게 요청 알림. 보낸 인원 수를 반환.
+  int requestScheduleInput(String teamId) {
+    final team = _teams[teamId];
+    if (team == null) return 0;
+    final targets = team.notReadyMemberIds.where((m) => m != _uid).toList();
+    if (targets.isEmpty) return 0;
+    final batch = _db.batch();
+    _addNotifications(
+      batch,
+      to: targets,
+      type: NotificationType.scheduleRequest,
+      teamId: teamId,
+      teamName: team.name,
+      message: '${team.name} 팀장이 일정 입력을 요청했어요. 일정을 등록하고 "입력 완료"를 눌러 주세요.',
+    );
+    _fire(batch.commit());
+    return targets.length;
+  }
+
+  // ───────────────────────── 알림 ─────────────────────────
+
+  List<AppNotification> get notifications => _notifications;
+
+  int get unreadNotificationCount =>
+      _notifications.where((n) => !n.read).length;
+
+  void markNotificationRead(String id) {
+    _fire(_myRef.collection('notifications').doc(id).update({'read': true}));
+  }
+
+  void markAllNotificationsRead() {
+    final unread = _notifications.where((n) => !n.read).toList();
+    if (unread.isEmpty) return;
+    _fire(
+      _commitChunked([
+        for (final n in unread)
+          (b) => b.update(_myRef.collection('notifications').doc(n.id), {
+            'read': true,
+          }),
+      ]),
+    );
+  }
+
+  void deleteNotification(String id) {
+    _fire(_myRef.collection('notifications').doc(id).delete());
+  }
+
+  /// batch에 팀원들의 알림 문서 추가 (나 자신은 제외)
+  void _addNotifications(
+    WriteBatch batch, {
+    required Iterable<String> to,
+    required NotificationType type,
+    required String teamId,
+    required String teamName,
+    required String message,
+  }) {
+    for (final uid in to.toSet()) {
+      if (uid == _uid) continue;
+      batch.set(_userRef(uid).collection('notifications').doc(), {
+        'type': type.name,
+        'teamId': teamId,
+        'teamName': teamName,
+        'actorId': _uid,
+        'message': message,
+        'createdAt': FieldValue.serverTimestamp(),
+        'read': false,
+      });
+    }
   }
 
   // ───────────────────────── 확정된 모임 ─────────────────────────
@@ -648,6 +796,8 @@ class AppStore extends ChangeNotifier {
     required int priority,
     String? replaceMeetingId,
   }) {
+    final team = _teams[teamId];
+    if (team == null || team.ownerId != _uid) return;
     final col = _db.collection('teams').doc(teamId).collection('meetings');
     final ref = replaceMeetingId == null
         ? col.doc()
@@ -663,20 +813,50 @@ class AppStore extends ChangeNotifier {
       absenteeIds: absenteeIds,
       priority: priority,
     );
-    _fire(ref.set(meeting.toMap()));
+    final batch = _db.batch()..set(ref, meeting.toMap());
+    final when =
+        '${date.month}/${date.day} ${_hm(startMinute)}~${_hm(endMinute)}';
+    _addNotifications(
+      batch,
+      to: team.memberIds,
+      type: replaceMeetingId == null
+          ? NotificationType.meetingConfirmed
+          : NotificationType.meetingChanged,
+      teamId: teamId,
+      teamName: team.name,
+      message: replaceMeetingId == null
+          ? '${team.name} 모임이 확정되었어요: $title ($when)'
+          : '${team.name} 모임 시간이 변경되었어요: $title ($when)',
+    );
+    _fire(batch.commit());
   }
+
+  static String _hm(int m) =>
+      '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
 
   void cancelMeeting(String meetingId) {
     final meeting = meetingById(meetingId);
     if (meeting == null) return;
-    _fire(
-      _db
-          .collection('teams')
-          .doc(meeting.teamId)
-          .collection('meetings')
-          .doc(meetingId)
-          .delete(),
+    final team = _teams[meeting.teamId];
+    if (team == null || team.ownerId != _uid) return;
+    final batch = _db.batch()
+      ..delete(
+        _db
+            .collection('teams')
+            .doc(meeting.teamId)
+            .collection('meetings')
+            .doc(meetingId),
+      );
+    _addNotifications(
+      batch,
+      to: team.memberIds,
+      type: NotificationType.meetingCanceled,
+      teamId: team.id,
+      teamName: team.name,
+      message:
+          '${team.name} 모임이 취소되었어요: ${meeting.title} (${meeting.date.month}/${meeting.date.day})',
     );
+    _fire(batch.commit());
   }
 
   // ───────────────────────── 추천 ─────────────────────────

@@ -15,7 +15,31 @@
 | 팀원 일정 확인 (비공개는 "비공개 일정"으로 표시) + 모두 가능한 시간 | `team_schedule_screen` |
 | 조건 설정: 날짜 범위·요일·시간 범위·최소 모임 시간·완충 시간 | `meeting_setting_screen` |
 | 우선순위 추천 + 2순위 이하 불참자 표시 | `meeting_result_screen` |
-| 시작 시간/길이 조정 후 확정, 다시 조율, 취소 | `meeting_confirm_screen`, `confirmed_meetings_screen` |
+| 시작 시간/길이 조정 후 확정, 다시 조율, 취소 (**팀장만**) | `meeting_confirm_screen`, `confirmed_meetings_screen` |
+| 일정 입력 현황: 팀원별 입력 완료 표시, 팀장의 입력 요청, 미완료 팀원 경고 | `team_detail_screen`, `meeting_result_screen` |
+| 앱 안 알림함 (홈 상단 종 아이콘) | `notifications_screen` |
+
+### 팀장 / 팀원 권한
+| | 팀장 | 팀원 |
+| --- | --- | --- |
+| 추천 시간 조회 | O | O |
+| 추천 조건 저장 (팀 공유) | O | X (조회만) |
+| 모임 확정 · 다시 조율 · 취소 | O | X |
+| 팀 이름 변경 | O | X |
+| 일정 입력 완료 표시 | O | O |
+| 일정 입력 요청 알림 보내기 | O | X |
+
+팀장이 팀을 나가면 남은 팀원 중 한 명에게 팀장이 넘어갑니다.
+
+### 알림
+다음 상황에서 관련 팀원의 알림함에 알림이 쌓입니다. (앱을 열었을 때 실시간으로 표시)
+- 팀원 참여 / 나감
+- 모임 확정 · 변경 · 취소 → 팀원 전체
+- 일정 입력 요청 → 입력을 완료하지 않은 팀원
+- 일정 입력 완료 → 팀장
+
+> 앱이 꺼져 있을 때 오는 **푸시 알림**은 서버 함수(Cloud Functions)가 필요해 유료(Blaze) 요금제가 있어야 합니다.
+> 지금은 무료 요금제로 동작하는 앱 안 알림함 방식입니다.
 
 ### 추천 우선순위
 1. **1순위** – 모든 팀원이 가능한 시간
@@ -31,7 +55,7 @@
 lib/
 ├─ main.dart                      앱 진입점, 로그인 분기(AuthGate), 하단 탭
 ├─ firebase_options.dart          Firebase 설정 (flutterfire configure 로 생성)
-├─ models/                        AppUser, Schedule, Team, MeetingCondition, ConfirmedMeeting
+├─ models/                        AppUser, Schedule, Team, MeetingCondition, ConfirmedMeeting, AppNotification
 ├─ data/
 │  ├─ app_store.dart              Firestore 실시간 구독 + 읽기/쓰기 (모든 화면이 사용)
 │  ├─ auth_service.dart           구글 로그인 / 로그아웃
@@ -49,7 +73,8 @@ test/                             추천 알고리즘 테스트
 users/{uid}                     name, hideAllDetails, defaultPrivate, teamIds
 users/{uid}/schedules/{id}      date, startMinute, endMinute, isPrivate, groupId, publicTitle
 users/{uid}/titles/{id}         title  ← 본인만 읽기 가능 (비공개 제목 보호)
-teams/{teamId}                  name, inviteCode, ownerId, memberIds, condition, createdAt
+users/{uid}/notifications/{id}  type, teamId, teamName, actorId, message, createdAt, read  ← 본인만 읽기
+teams/{teamId}                  name, inviteCode, ownerId, memberIds, readyMemberIds, condition, createdAt
 teams/{teamId}/meetings/{id}    확정된 모임
 inviteCodes/{code}              teamId, teamName  ← 코드를 아는 사람만 조회
 ```
@@ -57,7 +82,9 @@ inviteCodes/{code}              teamId, teamName  ← 코드를 아는 사람만
 보안 규칙 요약
 - 내 정보·일정은 나만 수정. 같은 팀원만 서로의 이름과 일정 시간을 볼 수 있음
 - 비공개 일정의 제목은 `publicTitle`이 비어 있고 원문은 `titles`(본인 전용)에만 저장
-- 팀/모임은 팀원만 읽기·쓰기, 팀 이름 변경은 팀장만, 팀 참여는 "나 자신 추가"만 허용
+- 팀/모임은 팀원만 읽기, 모임 확정·추천 조건·팀 이름 변경은 팀장만, 팀 참여는 "나 자신 추가"만 허용
+- 일정 입력 완료는 나 자신만 표시/해제 가능
+- 알림은 같은 팀원에게만 보낼 수 있고 보낸 사람을 속일 수 없으며, 받은 사람만 읽기·삭제 가능
 - 참여하지 않은 팀 id를 내 정보에 넣어 남의 일정을 엿보는 것도 차단
 
 ## Firebase 설정 (처음 한 번)

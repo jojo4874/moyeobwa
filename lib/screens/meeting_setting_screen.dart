@@ -115,6 +115,7 @@ class _MeetingSettingScreenState extends State<MeetingSettingScreen> {
     }
 
     if (!_bufferOn) _c.bufferMinutes = 0;
+    // 팀장만 팀 조건으로 저장 (팀원은 조회만)
     _store.saveCondition(widget.teamId, _c);
 
     Navigator.push(
@@ -146,9 +147,15 @@ class _MeetingSettingScreenState extends State<MeetingSettingScreen> {
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
-          const Text(
-            '설정한 조건 안에서 팀원들의 일정을 비교해 추천해요.\n조건은 팀원 모두에게 공유됩니다.',
-            style: TextStyle(color: Colors.grey, fontSize: 13, height: 1.4),
+          Text(
+            _store.isOwnerOf(widget.teamId)
+                ? '설정한 조건 안에서 팀원들의 일정을 비교해 추천해요.\n조건은 팀원 모두에게 공유됩니다.'
+                : '팀장이 저장한 조건을 불러왔어요. 바꿔서 조회해 볼 수 있지만\n조건 저장과 모임 확정은 팀장만 할 수 있어요.',
+            style: const TextStyle(
+              color: Colors.grey,
+              fontSize: 13,
+              height: 1.4,
+            ),
           ),
           const SizedBox(height: 26),
 

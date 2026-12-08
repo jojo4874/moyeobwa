@@ -57,11 +57,25 @@ class _MeetingResultScreenState extends State<MeetingResultScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                '팀원 $n명의 일정을 비교했어요. 원하는 시간을 눌러 확정하세요.',
+                _store.isOwnerOf(team.id)
+                    ? '팀원 $n명의 일정을 비교했어요. 원하는 시간을 눌러 확정하세요.'
+                    : '팀원 $n명의 일정을 비교했어요. 시간을 눌러 자세히 볼 수 있어요.',
                 style: const TextStyle(color: Colors.grey, fontSize: 13),
               ),
               const SizedBox(height: 16),
               _buildConditionSummary(),
+              if (team.notReadyMemberIds.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _buildNotReadyWarning(team.notReadyMemberIds),
+              ],
+              if (!_store.isOwnerOf(team.id)) ...[
+                const SizedBox(height: 12),
+                const _InfoBanner(
+                  icon: Icons.lock_outline,
+                  color: AppColors.mainBlue,
+                  text: '모임 확정은 팀장만 할 수 있어요. 추천 시간을 확인하고 팀장에게 의견을 전해 주세요.',
+                ),
+              ],
               const SizedBox(height: 24),
               if (result.isEmpty)
                 const EmptyView(
@@ -97,6 +111,18 @@ class _MeetingResultScreenState extends State<MeetingResultScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildNotReadyWarning(List<String> ids) {
+    final names = ids.map(_store.userName).join(', ');
+    return _InfoBanner(
+      icon: Icons.warning_amber_rounded,
+      color: AppColors.orange,
+      text:
+          '아직 일정 입력을 완료하지 않은 팀원: $names\n'
+          '이 팀원은 일정이 비어 있으면 항상 가능한 것으로 계산돼요. '
+          '모두 입력을 마친 뒤 확정하는 것을 권장해요.',
     );
   }
 
@@ -283,6 +309,43 @@ class _MeetingResultScreenState extends State<MeetingResultScreen> {
             ),
           ),
           const Icon(Icons.chevron_right, color: Colors.grey),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoBanner extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  const _InfoBanner({
+    required this.icon,
+    required this.color,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 12.5, height: 1.5),
+            ),
+          ),
         ],
       ),
     );

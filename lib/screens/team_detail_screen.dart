@@ -99,6 +99,8 @@ class TeamDetailScreen extends StatelessWidget {
             children: [
               _buildInviteCard(context, team),
               const SizedBox(height: 16),
+              _ReadyCard(team: team, isOwner: isOwner),
+              const SizedBox(height: 16),
               Row(
                 children: [
                   Expanded(
@@ -117,7 +119,7 @@ class TeamDetailScreen extends StatelessWidget {
                   Expanded(
                     child: _ActionTile(
                       icon: Icons.auto_awesome,
-                      label: '모임 시간 추천',
+                      label: isOwner ? '모임 시간 추천' : '추천 시간 보기',
                       highlighted: true,
                       onTap: () => Navigator.push(
                         context,
@@ -141,10 +143,12 @@ class TeamDetailScreen extends StatelessWidget {
                 ),
               ),
               if (upcoming.isEmpty)
-                const AppCard(
+                AppCard(
                   child: Text(
-                    '예정된 모임이 없습니다.\n"모임 시간 추천"에서 일정을 확정해 보세요.',
-                    style: TextStyle(color: Colors.grey, height: 1.5),
+                    isOwner
+                        ? '예정된 모임이 없습니다.\n"모임 시간 추천"에서 일정을 확정해 보세요.'
+                        : '예정된 모임이 없습니다.\n팀장이 모임을 확정하면 여기에 표시돼요.',
+                    style: const TextStyle(color: Colors.grey, height: 1.5),
                   ),
                 )
               else
@@ -187,9 +191,18 @@ class TeamDetailScreen extends StatelessWidget {
                             ],
                           ],
                         ),
-                        trailing: uid == team.ownerId
-                            ? const Pill('팀장', color: AppColors.orange)
-                            : null,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (uid == team.ownerId) ...[
+                              const Pill('팀장', color: AppColors.orange),
+                              const SizedBox(width: 6),
+                            ],
+                            team.isReady(uid)
+                                ? const Pill('입력 완료', color: AppColors.green)
+                                : const Pill('입력 전', color: Colors.grey),
+                          ],
+                        ),
                       ),
                   ],
                 ),
@@ -274,6 +287,119 @@ class _ActionTile extends StatelessWidget {
           Text(
             label,
             style: TextStyle(color: fg, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 일정 입력 현황: 내 입력 완료 표시 + (팀장) 입력 요청
+class _ReadyCard extends StatelessWidget {
+  final Team team;
+  final bool isOwner;
+
+  const _ReadyCard({required this.team, required this.isOwner});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = AppStore.instance;
+    final myId = store.me.id;
+    final iAmReady = team.isReady(myId);
+    final readyCount = team.memberCount - team.notReadyMemberIds.length;
+    final othersNotReady = team.notReadyMemberIds
+        .where((m) => m != myId)
+        .toList();
+    final allReady = readyCount == team.memberCount;
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                allReady ? Icons.check_circle : Icons.edit_calendar_outlined,
+                color: allReady ? AppColors.green : AppColors.mainBlue,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                '일정 입력 현황',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
+              const Spacer(),
+              Text(
+                '$readyCount / ${team.memberCount}명 완료',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: allReady ? AppColors.green : Colors.black54,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: team.memberCount == 0 ? 0 : readyCount / team.memberCount,
+              minHeight: 6,
+              backgroundColor: Colors.grey.shade200,
+              color: allReady ? AppColors.green : AppColors.mainBlue,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            allReady
+                ? '모든 팀원이 일정을 입력했어요. 추천 결과를 믿고 확정해도 좋아요.'
+                : '일정을 다 입력했다면 "입력 완료"를 눌러 주세요.\n'
+                      '입력 전인 팀원은 추천에서 항상 가능한 것으로 계산돼요.',
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: Colors.black54,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: iAmReady
+                    ? OutlinedButton.icon(
+                        onPressed: () => store.setScheduleReady(team.id, false),
+                        icon: const Icon(Icons.undo, size: 18),
+                        label: const Text('입력 완료 취소'),
+                      )
+                    : FilledButton.icon(
+                        onPressed: () {
+                          store.setScheduleReady(team.id, true);
+                          showSnack(context, '일정 입력 완료로 표시했어요.');
+                        },
+                        icon: const Icon(Icons.check, size: 18),
+                        label: Text(
+                          isOwner && othersNotReady.isNotEmpty
+                              ? '입력 완료'
+                              : '내 일정 입력 완료',
+                        ),
+                      ),
+              ),
+              if (isOwner && othersNotReady.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      final n = store.requestScheduleInput(team.id);
+                      showSnack(context, '$n명에게 일정 입력을 요청했어요.');
+                    },
+                    icon: const Icon(
+                      Icons.notifications_active_outlined,
+                      size: 18,
+                    ),
+                    label: const Text('입력 요청'),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),

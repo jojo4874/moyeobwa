@@ -4,7 +4,8 @@ rules_version = '2';
 // - 내 정보와 일정은 나만 수정할 수 있습니다.
 // - 같은 팀원만 서로의 이름과 일정(시간 + 공개 제목)을 볼 수 있습니다.
 // - 일정 제목 원문(titles)은 본인만 볼 수 있어, 비공개 일정 제목은 서버에서도 보호됩니다.
-// - 팀 정보와 확정 모임은 팀원만 읽고 쓸 수 있습니다.
+// - 팀 정보와 확정 모임은 팀원만 읽을 수 있고, 모임 확정·추천 조건은 팀장만 바꿀 수 있습니다.
+// - 알림은 같은 팀원끼리만 보낼 수 있고, 받은 사람만 읽을 수 있습니다.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -64,6 +65,23 @@ service cloud.firestore {
       match /titles/{scheduleId} {
         allow read, write: if signedIn() && myUid() == uid;
       }
+
+      // 알림함: 받은 사람만 읽기/읽음 처리/삭제, 같은 팀원만 보내기
+      match /notifications/{notificationId} {
+        allow read, delete: if signedIn() && myUid() == uid;
+        allow update: if signedIn() && myUid() == uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+        allow create: if signedIn() &&
+          request.resource.data.keys().hasOnly(
+            ['type', 'teamId', 'teamName', 'actorId', 'message', 'createdAt', 'read']) &&
+          request.resource.data.actorId == myUid() &&
+          request.resource.data.read == false &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.message is string &&
+          request.resource.data.message.size() <= 300 &&
+          myUid() in teamDoc(request.resource.data.teamId).data.memberIds &&
+          uid in teamDoc(request.resource.data.teamId).data.memberIds;
+      }
     }
 
     // ── 팀 ──
@@ -86,11 +104,22 @@ service cloud.firestore {
         request.resource.data.name.size() > 0 &&
         request.resource.data.name.size() <= 30;
 
+      // 일정 입력 완료 목록에서 바뀐 사람이 나 자신뿐인지
+      function onlyMyReadyChanged() {
+        let before = resource.data.get('readyMemberIds', []).toSet();
+        let after = request.resource.data.get('readyMemberIds', []).toSet();
+        return after.difference(before).union(before.difference(after)).hasOnly([myUid()]);
+      }
+
       allow update: if
-        // 팀원: 추천 조건 저장 / 팀장만 이름 변경
+        // 팀장: 추천 조건 저장 / 팀 이름 변경
         (isMember() &&
-         changed().hasOnly(['condition', 'name']) &&
-         (!changed().hasAny(['name']) || resource.data.ownerId == myUid())) ||
+         resource.data.ownerId == myUid() &&
+         changed().hasOnly(['condition', 'name'])) ||
+        // 팀원: 내 일정 입력 완료 표시/해제
+        (isMember() &&
+         changed().hasOnly(['readyMemberIds']) &&
+         onlyMyReadyChanged()) ||
         // 참여: 나 자신만 memberIds에 추가
         (signedIn() &&
          !(myUid() in resource.data.memberIds) &&
@@ -100,9 +129,11 @@ service cloud.firestore {
          request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1) ||
         // 나가기: 나 자신만 memberIds에서 제거 (팀장이면 남은 팀원에게 넘김)
         (isMember() &&
-         changed().hasOnly(['memberIds', 'ownerId']) &&
+         changed().hasOnly(['memberIds', 'ownerId', 'readyMemberIds']) &&
          request.resource.data.memberIds.toSet() ==
            resource.data.memberIds.toSet().difference([myUid()].toSet()) &&
+         request.resource.data.get('readyMemberIds', []).toSet() ==
+           resource.data.get('readyMemberIds', []).toSet().difference([myUid()].toSet()) &&
          (request.resource.data.ownerId == resource.data.ownerId ||
           (resource.data.ownerId == myUid() &&
            request.resource.data.ownerId in request.resource.data.memberIds)));
@@ -110,10 +141,12 @@ service cloud.firestore {
       // 마지막 팀원이 나갈 때만 삭제 가능
       allow delete: if isMember() && resource.data.memberIds.size() == 1;
 
-      // 확정 모임: 팀원만
+      // 확정 모임: 팀원은 읽기, 확정·변경·취소는 팀장만
       match /meetings/{meetingId} {
-        allow read, write: if signedIn() &&
+        allow read: if signedIn() &&
           myUid() in teamDoc(teamId).data.memberIds;
+        allow write: if signedIn() &&
+          teamDoc(teamId).data.ownerId == myUid();
       }
     }
 

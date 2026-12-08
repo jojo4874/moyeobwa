@@ -61,6 +61,7 @@ class _MeetingConfirmScreenState extends State<MeetingConfirmScreen> {
   }
 
   void _confirm() {
+    if (!_store.isOwnerOf(widget.teamId)) return;
     final title = _titleController.text.trim();
     if (title.isEmpty) {
       showSnack(context, '모임 이름을 입력해 주세요.');
@@ -233,11 +234,17 @@ class _MeetingConfirmScreenState extends State<MeetingConfirmScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: BottomActionButton(
-        label: widget.editingMeetingId == null ? '일정 확정하기' : '변경 내용 확정하기',
-        icon: Icons.check,
-        onPressed: _confirm,
-      ),
+      bottomNavigationBar: _store.isOwnerOf(widget.teamId)
+          ? BottomActionButton(
+              label: widget.editingMeetingId == null ? '일정 확정하기' : '변경 내용 확정하기',
+              icon: Icons.check,
+              onPressed: _confirm,
+            )
+          : const BottomActionButton(
+              label: '팀장만 확정할 수 있어요',
+              icon: Icons.lock_outline,
+              onPressed: null,
+            ),
     );
   }
 

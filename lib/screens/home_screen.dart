@@ -5,6 +5,7 @@ import '../main.dart';
 import '../utils/date_utils.dart';
 import '../widgets/common.dart';
 import 'confirmed_meetings_screen.dart';
+import 'notifications_screen.dart';
 import 'schedule_edit_screen.dart';
 import 'team_actions.dart';
 
@@ -84,15 +85,21 @@ class HomeScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '모여봐',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.mainBlue,
-                ),
+              Row(
+                children: [
+                  const Text(
+                    '모여봐',
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.mainBlue,
+                    ),
+                  ),
+                  const Spacer(),
+                  NotificationBell(count: store.unreadNotificationCount),
+                ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               Text(
                 '안녕하세요, ${store.me.name}님!',
                 style: const TextStyle(
