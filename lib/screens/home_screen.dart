@@ -1,390 +1,383 @@
-
 import 'package:flutter/material.dart';
+
+import '../data/app_store.dart';
+import '../main.dart';
+import '../utils/date_utils.dart';
+import '../widgets/common.dart';
+import 'confirmed_meetings_screen.dart';
+import 'schedule_edit_screen.dart';
+import 'team_actions.dart';
+
+/// 홈 화면에 보여줄 다가오는 항목 (개인 일정 또는 확정 모임)
+class _UpcomingItem {
+  final String title;
+  final DateTime date;
+  final int startMinute;
+  final int endMinute;
+  final bool isMeeting;
+  final String? subtitle;
+  final VoidCallback onTap;
+
+  _UpcomingItem({
+    required this.title,
+    required this.date,
+    required this.startMinute,
+    required this.endMinute,
+    required this.isMeeting,
+    required this.onTap,
+    this.subtitle,
+  });
+
+  DateTime get end => date.add(Duration(minutes: endMinute));
+  DateTime get start => date.add(Duration(minutes: startMinute));
+}
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
-  static const Color mainBlue = Color(0xFF3678DB);
-
-  void _showComingSoon(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('해당 기능은 다음 단계에서 구현할 예정입니다.'),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final today = DateTime.now();
-    final monday = today.subtract(
-      Duration(days: today.weekday - 1),
-    );
+    final store = AppStore.instance;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 상단 헤더
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final now = DateTime.now();
+        final today = dateOnly(now);
+        final monday = mondayOf(today);
+
+        // 앞으로 7일간 일정 + 확정 모임
+        final limit = today.add(const Duration(days: 7));
+        final upcoming = <_UpcomingItem>[
+          for (final s in store.mySchedules)
+            if (s.end.isAfter(now) && s.date.isBefore(limit))
+              _UpcomingItem(
+                title: s.title,
+                date: s.date,
+                startMinute: s.startMinute,
+                endMinute: s.endMinute,
+                isMeeting: false,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ScheduleEditScreen(scheduleId: s.id),
+                  ),
+                ),
+              ),
+          for (final m in store.myMeetings)
+            if (m.end.isAfter(now) && m.date.isBefore(limit))
+              _UpcomingItem(
+                title: m.title,
+                date: m.date,
+                startMinute: m.startMinute,
+                endMinute: m.endMinute,
+                isMeeting: true,
+                subtitle: store.teamById(m.teamId)?.name,
+                onTap: () => openTeamDetail(context, m.teamId),
+              ),
+        ]..sort((a, b) => a.start.compareTo(b.start));
+
+        final teams = store.myTeams;
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
                 '모여봐',
                 style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.bold,
-                  color: mainBlue,
+                  color: AppColors.mainBlue,
                 ),
               ),
-              IconButton(
-                onPressed: () => _showComingSoon(context),
-                icon: const Icon(Icons.notifications_none),
+              const SizedBox(height: 20),
+              Text(
+                '안녕하세요, ${store.me.name}님!',
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
+              const SizedBox(height: 6),
+              const Text(
+                '함께 모일 시간을 찾아보세요.',
+                style: TextStyle(fontSize: 15, color: Colors.grey),
+              ),
+              const SizedBox(height: 22),
+
+              _buildStartCard(context),
+              const SizedBox(height: 28),
+
+              SectionHeader(
+                title: '이번 주 내 일정',
+                actionLabel: '달력 보기',
+                onAction: () => MainScreen.switchTab(context, 1),
+              ),
+              _buildWeekStrip(context, store, monday, today),
+              const SizedBox(height: 26),
+
+              const SectionHeader(title: '다가오는 일정'),
+              if (upcoming.isEmpty)
+                const AppCard(
+                  child: Text(
+                    '앞으로 7일 동안 등록된 일정이 없습니다.',
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                )
+              else
+                ...upcoming
+                    .take(4)
+                    .map(
+                      (item) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _buildUpcomingCard(item),
+                      ),
+                    ),
+              if (store.myMeetings.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ConfirmedMeetingsScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.event_available, size: 18),
+                    label: const Text('확정된 모임 전체 보기'),
+                  ),
+                ),
+              const SizedBox(height: 18),
+
+              SectionHeader(
+                title: '참여 중인 팀',
+                actionLabel: '전체 보기',
+                onAction: () => MainScreen.switchTab(context, 2),
+              ),
+              if (teams.isEmpty)
+                const AppCard(
+                  child: Text(
+                    '참여 중인 팀이 없습니다. 팀을 만들거나 참여해 보세요.',
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                )
+              else
+                ...teams.take(3).map((team) {
+                  final meetings = store
+                      .meetingsOf(team.id)
+                      .where((m) => m.end.isAfter(now))
+                      .toList();
+                  return AppCard(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    onTap: () => openTeamDetail(context, team.id),
+                    child: Row(
+                      children: [
+                        const IconBox(icon: Icons.groups, size: 46),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                team.name,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                meetings.isEmpty
+                                    ? '팀원 ${team.memberCount}명'
+                                    : '팀원 ${team.memberCount}명 · 다음 모임 ${formatRelativeDate(meetings.first.date)} ${formatMinute(meetings.first.startMinute)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        meetings.isEmpty
+                            ? const Pill('조율 중')
+                            : const Pill('확정', color: AppColors.green),
+                      ],
+                    ),
+                  );
+                }),
+              const SizedBox(height: 20),
             ],
           ),
+        );
+      },
+    );
+  }
 
-          const SizedBox(height: 24),
-
-          // 환영 문구
+  Widget _buildStartCard(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.lightBlue,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           const Text(
-            '안녕하세요!',
-            style: TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.bold,
-            ),
+            '새로운 모임을 시작해 볼까요?',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           const Text(
-            '함께 모일 시간을 찾아보세요.',
-            style: TextStyle(
-              fontSize: 15,
-              color: Colors.grey,
-            ),
+            '팀원들과 일정을 공유하고\n모두가 가능한 시간을 찾아보세요.',
+            style: TextStyle(fontSize: 13, color: Colors.black54, height: 1.5),
           ),
-
-          const SizedBox(height: 24),
-
-          // 팀 생성 및 참여 카드
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF2FF),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '새로운 모임을 시작해 볼까요?',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  '팀원들과 일정을 공유하고\n모두가 가능한 시간을 찾아보세요.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.black54,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () => _showComingSoon(context),
-                        icon: const Icon(Icons.add),
-                        label: const Text('팀 만들기'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: mainBlue,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 13,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _showComingSoon(context),
-                        icon: const Icon(Icons.group_add),
-                        label: const Text('팀 참여하기'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: mainBlue,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 13,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 30),
-
-          // 이번 주 일정
+          const SizedBox(height: 18),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                '이번 주 내 일정',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => createTeamFlow(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('팀 만들기'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.mainBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                  ),
                 ),
               ),
-              TextButton(
-                onPressed: () => _showComingSoon(context),
-                child: const Text('전체 보기'),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => joinTeamFlow(context),
+                  icon: const Icon(Icons.group_add),
+                  label: const Text('팀 참여하기'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.mainBlue,
+                    backgroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                  ),
+                ),
               ),
             ],
           ),
-
-          const SizedBox(height: 12),
-
-          // 요일별 날짜
-          Row(
-            children: List.generate(7, (index) {
-              final date = monday.add(Duration(days: index));
-              final isToday = date.day == today.day &&
-                  date.month == today.month &&
-                  date.year == today.year;
-
-              const weekdays = [
-                '월', '화', '수', '목', '금', '토', '일'
-              ];
-
-              return Expanded(
-                child: Column(
-                  children: [
-                    Text(
-                      weekdays[index],
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      width: 36,
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: isToday
-                            ? mainBlue
-                            : Colors.transparent,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        '${date.day}',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: isToday
-                              ? Colors.white
-                              : Colors.black87,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ),
-
-          const SizedBox(height: 28),
-
-          // 일정 목록
-          const Text(
-            '다가오는 일정',
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          _buildScheduleCard(
-            '자료구조 수업',
-            '09:00 - 12:00',
-            '월요일',
-            Icons.school_outlined,
-          ),
-
-          const SizedBox(height: 10),
-
-          _buildScheduleCard(
-            '팀 프로젝트 회의',
-            '14:00 - 15:30',
-            '수요일',
-            Icons.groups_outlined,
-          ),
-
-          const SizedBox(height: 28),
-
-          // 참여 중인 팀
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                '참여 중인 팀',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              TextButton(
-                onPressed: () => _showComingSoon(context),
-                child: const Text('전체 보기'),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 10),
-
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: Colors.grey.shade200,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEAF2FF),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.groups,
-                    color: mainBlue,
-                    size: 28,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '2학년 프로젝트 팀',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 5),
-                      Text(
-                        '팀원 4명',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEAF2FF),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    '조율 중',
-                    style: TextStyle(
-                      color: mainBlue,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 30),
         ],
       ),
     );
   }
 
-  // 일정 카드 위젯
-  Widget _buildScheduleCard(
-    String title,
-    String time,
-    String day,
-    IconData icon,
+  Widget _buildWeekStrip(
+    BuildContext context,
+    AppStore store,
+    DateTime monday,
+    DateTime today,
   ) {
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.grey.shade200,
-        ),
-      ),
+    return Row(
+      children: List.generate(7, (index) {
+        final date = monday.add(Duration(days: index));
+        final isToday = isSameDate(date, today);
+        final count =
+            store.schedulesOn(store.me.id, date).length +
+            store.myMeetingsOn(date).length;
+
+        return Expanded(
+          child: Column(
+            children: [
+              Text(
+                weekdayLabels[index],
+                style: TextStyle(
+                  fontSize: 12,
+                  color: index >= 5 ? Colors.redAccent : Colors.grey,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isToday ? AppColors.mainBlue : Colors.transparent,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '${date.day}',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: isToday ? Colors.white : Colors.black87,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  count.clamp(0, 3),
+                  (_) => Container(
+                    width: 5,
+                    height: 5,
+                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                    decoration: const BoxDecoration(
+                      color: AppColors.mainBlue,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+              if (count == 0) const SizedBox(height: 5),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildUpcomingCard(_UpcomingItem item) {
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      onTap: item.onTap,
       child: Row(
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF2FF),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              icon,
-              color: mainBlue,
-            ),
+          IconBox(
+            icon: item.isMeeting ? Icons.groups_outlined : Icons.event_note,
+            color: item.isMeeting ? AppColors.green : AppColors.mainBlue,
           ),
           const SizedBox(width: 13),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.title,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (item.subtitle != null) ...[
+                      const SizedBox(width: 6),
+                      Pill(item.subtitle!, color: AppColors.green),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  '$day · $time',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey,
-                  ),
+                  '${formatRelativeDate(item.date)} · ${formatTimeRange(item.startMinute, item.endMinute)}',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
             ),
           ),
-          const Icon(
-            Icons.chevron_right,
-            color: Colors.grey,
-          ),
+          const Icon(Icons.chevron_right, color: Colors.grey),
         ],
       ),
     );

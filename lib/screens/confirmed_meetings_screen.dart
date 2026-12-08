@@ -1,257 +1,209 @@
 import 'package:flutter/material.dart';
-import 'package:moyeobwa/main.dart';
 
+import '../data/app_store.dart';
+import '../models/confirmed_meeting.dart';
+import '../utils/date_utils.dart';
+import '../widgets/common.dart';
 import 'meeting_setting_screen.dart';
+import 'team_actions.dart';
 
-// 확정된 일정 정보
+/// 확정된 모임 목록
+/// [teamId]가 있으면 해당 팀만, 없으면 내가 속한 모든 팀의 모임을 보여줍니다.
+class ConfirmedMeetingsScreen extends StatelessWidget {
+  final String? teamId;
 
-// 확정된 일정 정보
-class ConfirmedMeeting {
-  DateTime date;
-  int startMinute;
-  int endMinute;
-  final int availableCount;
-  final int totalMembers;
-  final String priority;
-
-  // 일정을 추천받을 때 사용한 설정값
-  final DateTime searchStartDate;
-  final DateTime searchEndDate;
-  final int minimumDuration;
-  final int excludeStartMinute;
-  final int excludeEndMinute;
-
-  ConfirmedMeeting({
-    required this.date,
-    required this.startMinute,
-    required this.endMinute,
-    required this.availableCount,
-    required this.totalMembers,
-    required this.priority,
-    required this.searchStartDate,
-    required this.searchEndDate,
-    required this.minimumDuration,
-    required this.excludeStartMinute,
-    required this.excludeEndMinute,
-  });
-
-  int get duration => endMinute - startMinute;
-}
-
-// 확정된 일정 임시 저장소
-class ConfirmedMeetingStore {
-  static final List<ConfirmedMeeting> meetings = [];
-}
-
-// 확정된 일정 확인 화면
-class ConfirmedMeetingsScreen extends StatefulWidget {
-  const ConfirmedMeetingsScreen({super.key});
+  const ConfirmedMeetingsScreen({super.key, this.teamId});
 
   @override
-  State<ConfirmedMeetingsScreen> createState() =>
-      _ConfirmedMeetingsScreenState();
-}
+  Widget build(BuildContext context) {
+    final store = AppStore.instance;
 
-class _ConfirmedMeetingsScreenState extends State<ConfirmedMeetingsScreen> {
-  final Color mainBlue = const Color(0xFF3678DB);
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final meetings = teamId == null
+            ? store.myMeetings
+            : store.meetingsOf(teamId!);
+        final now = DateTime.now();
+        final upcoming = meetings.where((m) => m.end.isAfter(now)).toList();
+        final past = meetings
+            .where((m) => !m.end.isAfter(now))
+            .toList()
+            .reversed;
 
-  String _formatTime(int minute) {
-    final hour = minute ~/ 60;
-    final min = minute % 60;
-
-    final period = hour < 12 ? 'AM' : 'PM';
-    final displayHour = hour % 12 == 0 ? 12 : hour % 12;
-
-    return '$period $displayHour:${min.toString().padLeft(2, '0')}';
-  }
-
-  String _formatDate(DateTime date) {
-    return '${date.year}년 ${date.month}월 ${date.day}일';
-  }
-
-  // 모임 설정 화면으로 이동하여 일정 수정
-  void _editMeeting(int index) {
-    final meeting = ConfirmedMeetingStore.meetings[index];
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => MeetingSettingScreen(
-          editingMeetingIndex: index,
-          initialStartDate: meeting.searchStartDate,
-          initialEndDate: meeting.searchEndDate,
-          initialMinimumDuration: meeting.minimumDuration,
-          initialExcludeStartMinute: meeting.excludeStartMinute,
-          initialExcludeEndMinute: meeting.excludeEndMinute,
-        ),
-      ),
-    );
-  }
-
-  // 일정 취소 확인
-  void _cancelMeeting(int index) {
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('일정 취소'),
-          content: const Text('이 확정된 모임 일정을 취소하시겠습니까?'),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('아니요'),
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            title: Text(
+              teamId == null
+                  ? '확정된 모임'
+                  : '${store.teamById(teamId!)?.name ?? ''} 모임',
             ),
-            TextButton(
-              onPressed: () {
-                setState(() {
-                  ConfirmedMeetingStore.meetings.removeAt(index);
-                });
-
-                Navigator.pop(dialogContext);
-
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('일정이 취소되었습니다.')));
-              },
-              child: const Text('취소하기', style: TextStyle(color: Colors.red)),
-            ),
-          ],
+          ),
+          body: meetings.isEmpty
+              ? const EmptyView(
+                  icon: Icons.calendar_today_outlined,
+                  title: '확정된 모임 일정이 없습니다.',
+                  message: '추천 일정에서 원하는 시간을 확정해 주세요.',
+                )
+              : ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    if (upcoming.isNotEmpty) ...[
+                      const SectionHeader(title: '예정된 모임'),
+                      ...upcoming.map(
+                        (m) => ConfirmedMeetingCard(
+                          meeting: m,
+                          showTeamName: teamId == null,
+                        ),
+                      ),
+                    ],
+                    if (past.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const SectionHeader(title: '지난 모임'),
+                      ...past.map(
+                        (m) => ConfirmedMeetingCard(
+                          meeting: m,
+                          showTeamName: teamId == null,
+                          isPast: true,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
         );
       },
     );
   }
+}
+
+/// 확정된 모임 카드 (수정 / 취소 포함)
+class ConfirmedMeetingCard extends StatelessWidget {
+  final ConfirmedMeeting meeting;
+  final bool showTeamName;
+  final bool isPast;
+
+  const ConfirmedMeetingCard({
+    super.key,
+    required this.meeting,
+    this.showTeamName = false,
+    this.isPast = false,
+  });
+
+  void _reschedule(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MeetingSettingScreen(
+          teamId: meeting.teamId,
+          editingMeetingId: meeting.id,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _cancel(BuildContext context) async {
+    final ok = await confirmDialog(
+      context,
+      title: '모임 취소',
+      message: '${meeting.title} 일정을 취소하시겠습니까?',
+      confirmLabel: '모임 취소',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
+    AppStore.instance.cancelMeeting(meeting.id);
+    showSnack(context, '모임이 취소되었습니다.');
+  }
 
   @override
   Widget build(BuildContext context) {
-    final meetings = ConfirmedMeetingStore.meetings;
+    final store = AppStore.instance;
+    final color = isPast ? Colors.grey : AppColors.green;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
-      appBar: AppBar(
-        title: const Text(
-          '확정된 모임 일정',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            Navigator.pushAndRemoveUntil(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const MainScreen(initialIndex: 2),
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      borderColor: color.withValues(alpha: 0.35),
+      onTap: showTeamName
+          ? () => openTeamDetail(context, meeting.teamId)
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.event_available, color: color, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  meeting.title,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
               ),
-              (route) => false,
-            );
-          },
-        ),
-      ),
-      body: meetings.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.calendar_today_outlined,
-                    size: 60,
-                    color: Colors.grey.shade400,
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    '확정된 모임 일정이 없습니다.',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '추천 일정에서 원하는 시간을 확정해 주세요.',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
+              if (!isPast)
+                PopupMenuButton<String>(
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.more_vert, color: Colors.grey),
+                  onSelected: (v) =>
+                      v == 'edit' ? _reschedule(context) : _cancel(context),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('다시 조율하기')),
+                    PopupMenuItem(
+                      value: 'cancel',
+                      child: Text(
+                        '모임 취소',
+                        style: TextStyle(color: AppColors.red),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          if (showTeamName)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 28),
+              child: Text(
+                store.teamById(meeting.teamId)?.name ?? '',
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(20),
-              itemCount: meetings.length,
-              itemBuilder: (context, index) {
-                final meeting = meetings[index];
-
-                return Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(bottom: 14),
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: mainBlue.withOpacity(0.25)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.event_available, color: mainBlue),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              '확정된 일정',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF3678DB),
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () {
-                              _editMeeting(index);
-                            },
-                            icon: Icon(Icons.edit_outlined, color: mainBlue),
-                            tooltip: '일정 수정',
-                          ),
-                          IconButton(
-                            onPressed: () {
-                              _cancelMeeting(index);
-                            },
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              color: Colors.red,
-                            ),
-                            tooltip: '일정 취소',
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        _formatDate(meeting.date),
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '${_formatTime(meeting.startMinute)} ~ ${_formatTime(meeting.endMinute)}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const Divider(height: 24),
-                      Text(
-                        '참석 가능 인원: ${meeting.availableCount}/${meeting.totalMembers}명',
-                      ),
-                      const SizedBox(height: 6),
-                      Text('모임 시간: ${meeting.duration}분'),
-                      const SizedBox(height: 6),
-                      Text('추천 우선순위: ${meeting.priority}'),
-                    ],
-                  ),
-                );
-              },
             ),
+          const SizedBox(height: 10),
+          Text(
+            '${formatDateLong(meeting.date)}  ${formatTimeRange(meeting.startMinute, meeting.endMinute)}',
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Pill(
+                '${meeting.priority}순위',
+                color: AppColors.priority(meeting.priority),
+              ),
+              Pill(
+                '${meeting.attendeeIds.length}/${meeting.totalMembers}명 참석',
+                color: color,
+              ),
+              Text(
+                formatDuration(meeting.duration),
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
+          ),
+          if (meeting.absenteeIds.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '불참: ${meeting.absenteeIds.map(store.userName).join(', ')}',
+              style: const TextStyle(fontSize: 12, color: AppColors.red),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
