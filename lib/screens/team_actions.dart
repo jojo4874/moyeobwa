@@ -15,7 +15,14 @@ Future<void> createTeamFlow(BuildContext context) async {
   );
   if (name == null || !context.mounted) return;
 
-  final team = AppStore.instance.createTeam(name);
+  final Team team;
+  try {
+    team = await _withProgress(context, AppStore.instance.createTeam(name));
+  } catch (e) {
+    if (context.mounted) showSnack(context, '팀을 만들지 못했습니다. 다시 시도해 주세요.');
+    return;
+  }
+  if (!context.mounted) return;
 
   await showDialog<void>(
     context: context,
@@ -26,17 +33,30 @@ Future<void> createTeamFlow(BuildContext context) async {
 }
 
 Future<void> joinTeamFlow(BuildContext context) async {
-  final code = await showDialog<String>(
+  // 참여에 성공하면 (teamId, teamName)을 돌려받음
+  final joined = await showDialog<(String, String?)>(
     context: context,
     builder: (_) => const _JoinDialog(),
   );
-  if (code == null || !context.mounted) return;
+  if (joined == null || !context.mounted) return;
 
-  final store = AppStore.instance;
-  final team = store.teamByCode(code)!;
-  store.joinTeam(code);
-  showSnack(context, '${team.name}에 참여했습니다.');
-  openTeamDetail(context, team.id);
+  final (teamId, teamName) = joined;
+  showSnack(context, '${teamName ?? '팀'}에 참여했습니다.');
+  openTeamDetail(context, teamId);
+}
+
+/// 서버 작업 동안 진행 표시
+Future<T> _withProgress<T>(BuildContext context, Future<T> future) async {
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const Center(child: CircularProgressIndicator()),
+  );
+  try {
+    return await future;
+  } finally {
+    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+  }
 }
 
 Future<String?> renameTeamDialog(BuildContext context, String current) {
@@ -132,6 +152,8 @@ class _JoinDialog extends StatefulWidget {
 class _JoinDialogState extends State<_JoinDialog> {
   final _controller = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  bool _loading = false;
+  String? _serverError;
 
   @override
   void dispose() {
@@ -141,18 +163,35 @@ class _JoinDialogState extends State<_JoinDialog> {
 
   String? _validate(String? value) {
     if (value == null || value.length != 6) return '6자리 코드를 입력해 주세요.';
-    final team = AppStore.instance.teamByCode(value);
-    if (team == null) return '존재하지 않는 참여 코드입니다.';
-    if (team.memberIds.contains(AppStore.instance.me.id)) {
-      return '이미 참여 중인 팀입니다. (${team.name})';
-    }
-    return null;
+    return _serverError;
   }
 
-  void _submit() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.pop(context, _controller.text);
+  Future<void> _submit() async {
+    if (_loading) return;
+    _serverError = null;
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _loading = true);
+    try {
+      final (result, teamId, teamName) = await AppStore.instance.joinTeam(
+        _controller.text,
+      );
+      if (!mounted) return;
+      switch (result) {
+        case JoinTeamResult.joined:
+          Navigator.pop(context, (teamId!, teamName));
+          return;
+        case JoinTeamResult.notFound:
+          _serverError = '존재하지 않는 참여 코드입니다.';
+        case JoinTeamResult.alreadyJoined:
+          _serverError = '이미 참여 중인 팀입니다. (${teamName ?? ''})';
+      }
+    } catch (e) {
+      _serverError = '참여하지 못했습니다. 네트워크를 확인해 주세요.';
     }
+    if (!mounted) return;
+    setState(() => _loading = false);
+    _formKey.currentState!.validate();
   }
 
   @override
@@ -197,7 +236,16 @@ class _JoinDialogState extends State<_JoinDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('취소'),
         ),
-        ElevatedButton(onPressed: _submit, child: const Text('참여하기')),
+        ElevatedButton(
+          onPressed: _loading ? null : _submit,
+          child: _loading
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('참여하기'),
+        ),
       ],
     );
   }

@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firebase 테스트 / 에뮬레이터
+firebase_tests/node_modules/
+*-debug.log
+.firebase/

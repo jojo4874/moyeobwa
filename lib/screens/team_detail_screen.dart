@@ -33,8 +33,14 @@ class TeamDetailScreen extends StatelessWidget {
           destructive: true,
         );
         if (!ok || !context.mounted) return;
+        try {
+          await store.leaveTeam(team.id);
+        } catch (e) {
+          if (context.mounted) showSnack(context, '팀에서 나가지 못했습니다.');
+          return;
+        }
+        if (!context.mounted) return;
         Navigator.pop(context);
-        store.leaveTeam(team.id);
         showSnack(context, '팀에서 나왔습니다.');
     }
   }

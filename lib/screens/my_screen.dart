@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/app_store.dart';
+import '../data/auth_service.dart';
 import '../widgets/common.dart';
 import 'confirmed_meetings_screen.dart';
 
@@ -232,21 +233,6 @@ class MyScreen extends StatelessWidget {
                       title: '이용 안내',
                       onTap: () => _showGuide(context),
                     ),
-                    const Divider(height: 1, indent: 55),
-                    _menu(
-                      icon: Icons.restart_alt,
-                      title: '데모 데이터 초기화',
-                      onTap: () async {
-                        final ok = await confirmDialog(
-                          context,
-                          title: '데모 데이터 초기화',
-                          message: '모든 일정과 팀을 처음 상태로 되돌립니다.',
-                          confirmLabel: '초기화',
-                          destructive: true,
-                        );
-                        if (ok) store.resetDemoData();
-                      },
-                    ),
                   ],
                 ),
               ),
@@ -258,8 +244,16 @@ class MyScreen extends StatelessWidget {
                   icon: Icons.logout,
                   title: '로그아웃',
                   iconColor: AppColors.red,
-                  onTap: () =>
-                      showSnack(context, '로그아웃은 Firebase 인증 연동 후 구현됩니다.'),
+                  onTap: () async {
+                    final ok = await confirmDialog(
+                      context,
+                      title: '로그아웃',
+                      message: '로그아웃 하시겠습니까?',
+                      confirmLabel: '로그아웃',
+                      destructive: true,
+                    );
+                    if (ok) await AuthService.signOut();
+                  },
                 ),
               ),
               const SizedBox(height: 20),
