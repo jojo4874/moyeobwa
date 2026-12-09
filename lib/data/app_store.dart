@@ -25,7 +25,7 @@ enum JoinTeamResult { joined, alreadyJoined, notFound }
 /// 기다리지 않아도 화면에 즉시 반영됩니다.
 ///
 /// Firestore 구조 (보안 규칙: firestore.rules)
-/// - users/{uid}                     이름, 공개 설정, teamIds
+/// - users/{uid}                     이름, 공개 설정, teamIds, blockedDays(불가능한 날)
 /// - users/{uid}/schedules/{id}      일정 시간 + publicTitle(공개일 때만 제목)
 /// - users/{uid}/titles/{id}         일정 제목 (본인만 읽기 가능)
 /// - teams/{teamId}                  팀 정보, memberIds, 추천 조건
@@ -362,6 +362,29 @@ class AppStore extends ChangeNotifier {
     } else {
       _fire(_myRef.update(update));
     }
+  }
+
+  // ───────────────────────── 불가능한 날 ─────────────────────────
+
+  /// [userId]가 [day]를 하루 종일 불가능한 날로 표시했는지
+  bool isDayBlocked(String userId, DateTime day) =>
+      _users[userId]?.isBlocked(day) ?? false;
+
+  /// 내 불가능한 날 표시/해제. 지난 날짜는 저장할 때 함께 정리합니다.
+  void setDayBlocked(DateTime day, bool blocked) {
+    final todayKey = AppUser.dayKey(DateTime.now());
+    final days = {...me.blockedDays}
+      ..removeWhere((d) => d.compareTo(todayKey) < 0);
+    final key = AppUser.dayKey(day);
+    if (blocked) {
+      days.add(key);
+    } else {
+      days.remove(key);
+    }
+    final list = days.toList()..sort();
+    me.blockedDays = days; // 화면에 바로 반영
+    notifyListeners();
+    _fire(_myRef.update({'blockedDays': list}));
   }
 
   // ───────────────────────── 개인 일정 ─────────────────────────
@@ -871,6 +894,15 @@ class AppStore extends ChangeNotifier {
       for (final uid in members)
         for (final s in schedulesOf(uid))
           BusyBlock(userId: uid, start: s.start, end: s.end),
+      // 불가능한 날: 하루 종일 바쁜 것으로 계산
+      for (final uid in members)
+        for (final key in _users[uid]?.blockedDays ?? const <String>{})
+          if (DateTime.tryParse(key) case final day?)
+            BusyBlock(
+              userId: uid,
+              start: day,
+              end: DateTime(day.year, day.month, day.day + 1),
+            ),
     ];
 
     for (final t in _teams.values) {

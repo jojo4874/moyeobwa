@@ -70,7 +70,7 @@ test/                             추천 알고리즘 테스트
 ## Firestore 구조
 
 ```
-users/{uid}                     name, hideAllDetails, defaultPrivate, teamIds
+users/{uid}                     name, hideAllDetails, defaultPrivate, teamIds, blockedDays(종일 불가능한 날)
 users/{uid}/schedules/{id}      date, startMinute, endMinute, isPrivate, groupId, publicTitle
 users/{uid}/titles/{id}         title  ← 본인만 읽기 가능 (비공개 제목 보호)
 users/{uid}/notifications/{id}  type, teamId, teamName, actorId, message, createdAt, read  ← 본인만 읽기

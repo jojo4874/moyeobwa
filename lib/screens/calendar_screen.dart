@@ -51,6 +51,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
       builder: (context, _) {
         final schedules = _store.schedulesOn(_store.me.id, _selectedDay);
         final meetings = _store.myMeetingsOn(_selectedDay);
+        final blocked = _store.me.isBlocked(_selectedDay);
+        final isPast = _selectedDay.isBefore(dateOnly(DateTime.now()));
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,6 +152,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   cellMargin: const EdgeInsets.all(5),
                 ),
                 calendarBuilders: CalendarBuilders<Object>(
+                  // 불가능한 날은 빨간 배경으로 표시
+                  defaultBuilder: (context, day, focusedDay) =>
+                      _blockedCell(day),
+                  todayBuilder: (context, day, focusedDay) => _blockedCell(day),
                   // 개인 일정은 파란 점, 확정 모임은 초록 점
                   markerBuilder: (context, day, events) {
                     if (events.isEmpty) return null;
@@ -187,21 +193,73 @@ class _CalendarScreenState extends State<CalendarScreen> {
             const Divider(height: 20),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                '${formatDateShort(_selectedDay)} 일정',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${formatDateShort(_selectedDay)} 일정',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (!isPast || blocked)
+                    FilterChip(
+                      label: const Text('종일 불가'),
+                      avatar: Icon(
+                        Icons.block,
+                        size: 16,
+                        color: blocked ? Colors.white : AppColors.red,
+                      ),
+                      showCheckmark: false,
+                      selected: blocked,
+                      selectedColor: AppColors.red,
+                      labelStyle: TextStyle(
+                        color: blocked ? Colors.white : AppColors.red,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      side: BorderSide(
+                        color: AppColors.red.withValues(alpha: 0.5),
+                      ),
+                      tooltip: '이 날은 하루 종일 참석할 수 없어요',
+                      onSelected: isPast
+                          ? null
+                          : (v) {
+                              _store.setDayBlocked(_selectedDay, v);
+                              showSnack(
+                                context,
+                                v ? '이 날을 불가능한 날로 표시했어요.' : '불가능한 날 표시를 해제했어요.',
+                              );
+                            },
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: 10),
+            if (blocked)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: AppCard(
+                  padding: const EdgeInsets.all(14),
+                  borderColor: AppColors.red.withValues(alpha: 0.4),
+                  child: _row(
+                    icon: Icons.block,
+                    color: AppColors.red,
+                    title: '하루 종일 불가능',
+                    subtitle: '팀 모임 추천에서 이 날은 참석할 수 없는 것으로 계산돼요.',
+                  ),
+                ),
+              ),
             Expanded(
               child: schedules.isEmpty && meetings.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
-                        '등록된 일정이 없습니다.',
-                        style: TextStyle(color: Colors.grey, fontSize: 14),
+                        blocked ? '' : '등록된 일정이 없습니다.',
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontSize: 14,
+                        ),
                       ),
                     )
                   : ListView(
@@ -275,6 +333,27 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ],
         );
       },
+    );
+  }
+
+  /// 불가능한 날 칸. 아니면 null(기본 모양 사용)
+  Widget? _blockedCell(DateTime day) {
+    if (!_store.me.isBlocked(day)) return null;
+    return Container(
+      margin: const EdgeInsets.all(5),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.red.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.red.withValues(alpha: 0.6)),
+      ),
+      child: Text(
+        '${day.day}',
+        style: const TextStyle(
+          color: AppColors.red,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
     );
   }
 

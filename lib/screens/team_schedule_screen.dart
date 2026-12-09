@@ -23,6 +23,7 @@ class _Entry {
   final String label;
   final bool hidden;
   final bool isMeeting;
+  final bool isBlockedDay;
 
   _Entry(
     this.start,
@@ -30,6 +31,7 @@ class _Entry {
     this.label, {
     this.hidden = false,
     this.isMeeting = false,
+    this.isBlockedDay = false,
   });
 }
 
@@ -43,6 +45,8 @@ class _TeamScheduleScreenState extends State<TeamScheduleScreen> {
 
   List<_Entry> _entriesOf(String uid) {
     final entries = <_Entry>[
+      if (_store.isDayBlocked(uid, _selected))
+        _Entry(0, 24 * 60, '하루 종일 불가능', isBlockedDay: true),
       for (final s in _store.schedulesOn(uid, _selected))
         _store.isDetailVisible(s)
             ? _Entry(s.startMinute, s.endMinute, s.title)
@@ -277,7 +281,11 @@ class _TeamScheduleScreenState extends State<TeamScheduleScreen> {
               ),
               const Spacer(),
               Text(
-                entries.isEmpty ? '일정 없음' : '일정 ${entries.length}개',
+                entries.isEmpty
+                    ? '일정 없음'
+                    : entries.first.isBlockedDay
+                    ? '종일 불가'
+                    : '일정 ${entries.length}개',
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
             ],
@@ -291,7 +299,11 @@ class _TeamScheduleScreenState extends State<TeamScheduleScreen> {
                 TimelineBlock(
                   e.start,
                   e.end,
-                  e.hidden ? Colors.grey.shade400 : color,
+                  e.isBlockedDay
+                      ? AppColors.red.withValues(alpha: 0.5)
+                      : e.hidden
+                      ? Colors.grey.shade400
+                      : color,
                 ),
             ],
           ),
@@ -317,6 +329,11 @@ class _TeamScheduleScreenState extends State<TeamScheduleScreen> {
                         color: Colors.grey,
                       ),
                     ),
+                  if (e.isBlockedDay)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 4),
+                      child: Icon(Icons.block, size: 14, color: AppColors.red),
+                    ),
                   if (e.isMeeting)
                     const Padding(
                       padding: EdgeInsets.only(right: 4),
@@ -332,7 +349,11 @@ class _TeamScheduleScreenState extends State<TeamScheduleScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
-                        color: e.hidden ? Colors.grey : Colors.black87,
+                        color: e.isBlockedDay
+                            ? AppColors.red
+                            : e.hidden
+                            ? Colors.grey
+                            : Colors.black87,
                       ),
                     ),
                   ),

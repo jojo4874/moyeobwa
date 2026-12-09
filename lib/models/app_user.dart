@@ -13,17 +13,31 @@ class AppUser {
   /// 새 일정을 등록할 때 기본으로 비공개 처리할지 여부
   bool defaultPrivate;
 
+  /// 하루 종일 참석이 불가능한 날 ('2026-12-25' 형식)
+  /// 추천 계산에서 그날은 이 사람이 하루 종일 바쁜 것으로 봅니다.
+  Set<String> blockedDays;
+
   AppUser({
     required this.id,
     required this.name,
     this.hideAllDetails = false,
     this.defaultPrivate = false,
-  });
+    Set<String>? blockedDays,
+  }) : blockedDays = blockedDays ?? {};
+
+  /// 날짜 → 'yyyy-MM-dd'
+  static String dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  bool isBlocked(DateTime day) => blockedDays.contains(dayKey(day));
 
   Map<String, dynamic> toMap() => {
     'name': name,
     'hideAllDetails': hideAllDetails,
     'defaultPrivate': defaultPrivate,
+    'blockedDays': blockedDays.toList()..sort(),
   };
 
   factory AppUser.fromMap(String id, Map<String, dynamic> map) => AppUser(
@@ -31,5 +45,6 @@ class AppUser {
     name: map['name'] as String? ?? '',
     hideAllDetails: map['hideAllDetails'] as bool? ?? false,
     defaultPrivate: map['defaultPrivate'] as bool? ?? false,
+    blockedDays: (map['blockedDays'] as List? ?? []).cast<String>().toSet(),
   );
 }

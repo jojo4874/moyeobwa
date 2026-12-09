@@ -237,3 +237,19 @@ test('알림: 팀원끼리만 보내고 본인만 읽음', async () => {
   await assertFails(deleteDoc(doc(inbox('alice', 'bob'), 'n1')));
   await assertSucceeds(deleteDoc(doc(inbox('bob', 'bob'), 'n1')));
 });
+
+test('불가능한 날: 본인만 저장하고 팀원은 읽을 수 있음', async () => {
+  await signUp('alice');
+  await signUp('bob');
+  await createTeam('alice');
+  await assertSucceeds(joinBatch('bob'));
+
+  await assertSucceeds(updateDoc(doc(db('alice'), 'users', 'alice'),
+    { blockedDays: ['2030-01-07', '2030-01-08'] }));
+  const u = await assertSucceeds(getDoc(doc(db('bob'), 'users', 'alice')));
+  if (u.data().blockedDays.length !== 2) throw new Error('blockedDays missing');
+
+  // 남의 불가능한 날은 바꿀 수 없음, 목록이 아닌 값도 거부
+  await assertFails(updateDoc(doc(db('bob'), 'users', 'alice'), { blockedDays: [] }));
+  await assertFails(updateDoc(doc(db('alice'), 'users', 'alice'), { blockedDays: 'x' }));
+});

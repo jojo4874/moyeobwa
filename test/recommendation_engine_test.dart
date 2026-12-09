@@ -162,4 +162,24 @@ void main() {
     );
     expect(r.first.single.startMinute, 13 * 60 + 10);
   });
+
+  test('불가능한 날(종일 블록)이면 그날은 그 팀원이 전 시간 불가', () {
+    final r = RecommendationEngine.recommend(
+      memberIds: ['a', 'b'],
+      busyBlocks: [
+        BusyBlock(
+          userId: 'b',
+          start: monday,
+          end: DateTime(monday.year, monday.month, monday.day + 1),
+        ),
+      ],
+      condition: oneDay(buffer: 30),
+      now: now,
+    );
+    expect(r.first, isEmpty);
+    expect(r.second, hasLength(1));
+    expect(r.second.single.startMinute, 9 * 60);
+    expect(r.second.single.endMinute, 18 * 60);
+    expect(r.second.single.unavailableIds, ['b']);
+  });
 }

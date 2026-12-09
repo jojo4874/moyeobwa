@@ -78,12 +78,8 @@ void openTeamDetail(BuildContext context, String teamId) {
 }
 
 void copyInviteCode(BuildContext context, Team team) {
-  Clipboard.setData(
-    ClipboardData(
-      text: '[모여봐] "${team.name}" 팀에 초대합니다!\n참여 코드: ${team.inviteCode}',
-    ),
-  );
-  showSnack(context, '초대 메시지가 복사되었습니다. 팀원에게 공유해 주세요.');
+  Clipboard.setData(ClipboardData(text: team.inviteCode));
+  showSnack(context, '참여 코드 ${team.inviteCode}가 복사되었습니다.');
 }
 
 class _TeamNameDialog extends StatefulWidget {
