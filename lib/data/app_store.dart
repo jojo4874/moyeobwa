@@ -288,7 +288,7 @@ class AppStore extends ChangeNotifier {
 
   void _report(Object e) {
     debugPrint('AppStore error: $e');
-    _errors.add(_messageOf(e));
+    _errors.add(messageOf(e));
   }
 
   /// 팀을 나간 직후 등 권한이 사라진 리스너 오류는 조용히 무시
@@ -297,15 +297,17 @@ class AppStore extends ChangeNotifier {
     _report(e);
   }
 
-  String _messageOf(Object e) {
+  /// 오류를 사용자용 문구로 변환. 원인을 찾을 수 있도록 오류 코드를 함께 보여 줍니다.
+  String messageOf(Object e) {
     if (e is FirebaseException) {
       return switch (e.code) {
-        'permission-denied' => '권한이 없습니다.',
-        'unavailable' => '서버에 연결할 수 없습니다. 네트워크를 확인해 주세요.',
+        'permission-denied' =>
+          '권한이 없습니다. 보안 규칙을 다시 배포해 주세요. (permission-denied)',
+        'unavailable' => '서버에 연결할 수 없습니다. 네트워크를 확인해 주세요. (unavailable)',
         _ => '오류가 발생했습니다. (${e.code})',
       };
     }
-    return '오류가 발생했습니다.';
+    return '오류가 발생했습니다. ($e)';
   }
 
   /// 기다리지 않는 쓰기의 오류를 잡아 알림

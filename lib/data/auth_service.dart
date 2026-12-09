@@ -57,7 +57,7 @@ class AuthService {
         case 'canceled':
           return null;
         case 'network-request-failed':
-          return '네트워크 연결을 확인해 주세요.';
+          return '네트워크 연결을 확인해 주세요. (network-request-failed)';
         case 'popup-blocked':
           return '팝업이 차단되었습니다. 브라우저에서 팝업을 허용해 주세요.';
         case 'operation-not-allowed':
@@ -66,6 +66,7 @@ class AuthService {
           return '로그인에 실패했습니다. (${e.code})';
       }
     }
-    return '로그인에 실패했습니다.';
+    debugPrint('로그인 오류: $e');
+    return '로그인에 실패했습니다. ($e)';
   }
 }

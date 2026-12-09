@@ -183,7 +183,8 @@ class _JoinDialogState extends State<_JoinDialog> {
           _serverError = '이미 참여 중인 팀입니다. (${teamName ?? ''})';
       }
     } catch (e) {
-      _serverError = '참여하지 못했습니다. 네트워크를 확인해 주세요.';
+      debugPrint('팀 참여 오류: $e');
+      _serverError = '참여하지 못했습니다. ${AppStore.instance.messageOf(e)}';
     }
     if (!mounted) return;
     setState(() => _loading = false);
