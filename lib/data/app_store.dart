@@ -791,7 +791,26 @@ class AppStore extends ChangeNotifier {
   }
 
   void deleteNotification(String id) {
+    _notifications = _notifications.where((n) => n.id != id).toList();
+    notifyListeners();
     _fire(_myRef.collection('notifications').doc(id).delete());
+  }
+
+  /// 알림 여러 개 삭제. [readOnly]면 읽은 알림만, 아니면 전부.
+  /// 화면에 보이는 최근 50개뿐 아니라 서버에 쌓인 알림까지 지웁니다.
+  /// 삭제한 개수를 반환합니다.
+  Future<int> deleteNotifications({required bool readOnly}) async {
+    Query<Map<String, dynamic>> query = _myRef.collection('notifications');
+    if (readOnly) query = query.where('read', isEqualTo: true);
+    final snap = await query.get();
+    final refs = snap.docs.map((d) => d.reference).toList();
+    final ids = refs.map((r) => r.id).toSet();
+    _notifications = readOnly
+        ? _notifications.where((n) => !n.read && !ids.contains(n.id)).toList()
+        : [];
+    notifyListeners();
+    await _commitChunked([for (final r in refs) (b) => b.delete(r)]);
+    return refs.length;
   }
 
   /// batch에 팀원들의 알림 문서 추가 (나 자신은 제외)

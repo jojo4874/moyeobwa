@@ -62,6 +62,31 @@ class NotificationsScreen extends StatelessWidget {
     return '${t.month}월 ${t.day}일';
   }
 
+  Future<void> _bulkDelete(
+    BuildContext context, {
+    required bool readOnly,
+  }) async {
+    final store = AppStore.instance;
+    final ok = await confirmDialog(
+      context,
+      title: readOnly ? '읽은 알림 삭제' : '모든 알림 삭제',
+      message: readOnly
+          ? '읽은 알림을 모두 삭제할까요?'
+          : '받은 알림을 모두 삭제할까요?\n삭제한 알림은 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
+    try {
+      final n = await store.deleteNotifications(readOnly: readOnly);
+      if (context.mounted) {
+        showSnack(context, n == 0 ? '삭제할 알림이 없어요.' : '알림 $n개를 삭제했어요.');
+      }
+    } catch (e) {
+      if (context.mounted) showSnack(context, store.messageOf(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = AppStore.instance;
@@ -78,6 +103,27 @@ class NotificationsScreen extends StatelessWidget {
                 TextButton(
                   onPressed: store.markAllNotificationsRead,
                   child: const Text('모두 읽음'),
+                ),
+              if (items.isNotEmpty)
+                PopupMenuButton<String>(
+                  tooltip: '알림 삭제',
+                  icon: const Icon(Icons.delete_outline),
+                  onSelected: (v) =>
+                      _bulkDelete(context, readOnly: v == 'read'),
+                  itemBuilder: (_) => [
+                    if (items.any((n) => n.read))
+                      const PopupMenuItem(
+                        value: 'read',
+                        child: Text('읽은 알림 삭제'),
+                      ),
+                    const PopupMenuItem(
+                      value: 'all',
+                      child: Text(
+                        '모든 알림 삭제',
+                        style: TextStyle(color: AppColors.red),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -113,6 +159,18 @@ class NotificationsScreen extends StatelessWidget {
                             vertical: 6,
                           ),
                           leading: IconBox(icon: icon, color: color),
+                          trailing: IconButton(
+                            tooltip: '삭제',
+                            icon: const Icon(
+                              Icons.close,
+                              size: 20,
+                              color: Colors.grey,
+                            ),
+                            onPressed: () {
+                              store.deleteNotification(n.id);
+                              showSnack(context, '알림을 삭제했어요.');
+                            },
+                          ),
                           title: Text(
                             n.message,
                             style: TextStyle(
