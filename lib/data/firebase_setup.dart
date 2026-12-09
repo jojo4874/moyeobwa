@@ -35,6 +35,14 @@ Future<String?> initFirebase() async {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
+      if (kIsWeb) {
+        // 백신·보안 프로그램, 회사/학교 네트워크가 Firestore의 실시간 연결(스트리밍)을
+        // 막으면 '서버에 연결할 수 없습니다(unavailable)'가 뜰 수 있어
+        // 더 호환성이 좋은 long-polling 방식으로 연결합니다.
+        FirebaseFirestore.instance.settings = const Settings(
+          webExperimentalForceLongPolling: true,
+        );
+      }
     }
     return null;
   } catch (e) {

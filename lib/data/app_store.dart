@@ -56,6 +56,7 @@ class AppStore extends ChangeNotifier {
   StreamSubscription? _titlesSub;
   StreamSubscription? _teamsSub;
   StreamSubscription? _notificationsSub;
+  User? _pendingUser; // 시작할 때 서버 확인을 못 한 로그인 사용자
   List<AppNotification> _notifications = [];
   final Map<String, StreamSubscription> _userSubs = {};
   final Map<String, StreamSubscription> _scheduleSubs = {};
@@ -91,6 +92,15 @@ class AppStore extends ChangeNotifier {
       } else {
         _users[user.uid] = AppUser.fromMap(user.uid, snap.data()!);
       }
+    } on FirebaseException catch (e) {
+      // 앱을 켠 직후 서버 연결이 늦으면 get()이 'unavailable'로 실패할 수 있음.
+      // 아래 실시간 구독이 연결되는 대로 내 정보를 받아오므로(없으면 생성) 오류로 띄우지 않음.
+      if (e.code != 'unavailable') _report(e);
+      _users.putIfAbsent(
+        user.uid,
+        () => AppUser(id: user.uid, name: _initialName(user)),
+      );
+      _pendingUser = user;
     } catch (e) {
       _report(e);
     }
@@ -152,6 +162,7 @@ class AppStore extends ChangeNotifier {
     ];
     _titlesSub = null;
     _notificationsSub = null;
+    _pendingUser = null;
     _notifications = [];
     _teamsSub = null;
     _userSubs.clear();
@@ -227,12 +238,19 @@ class AppStore extends ChangeNotifier {
   void _watchMember(String memberId) {
     if (_userSubs.containsKey(memberId)) return;
 
-    _userSubs[memberId] = _userRef(memberId).snapshots().listen((snap) {
-      final data = snap.data();
-      if (data == null) return;
-      _users[memberId] = AppUser.fromMap(memberId, data);
-      notifyListeners();
-    }, onError: (Object e) => _ignorePermission(e));
+    // 내 문서는 '서버 확인 완료' 같은 상태 변화도 받아야 없을 때 새로 만들 수 있음
+    _userSubs[memberId] = _userRef(memberId)
+        .snapshots(includeMetadataChanges: memberId == _uid)
+        .listen((snap) {
+          final data = snap.data();
+          if (data == null) {
+            _createMyDocIfMissing(memberId, snap);
+            return;
+          }
+          if (memberId == _uid) _pendingUser = null;
+          _users[memberId] = AppUser.fromMap(memberId, data);
+          notifyListeners();
+        }, onError: (Object e) => _ignorePermission(e));
 
     _scheduleSubs[memberId] = _userRef(memberId)
         .collection('schedules')
@@ -243,6 +261,26 @@ class AppStore extends ChangeNotifier {
           };
           notifyListeners();
         }, onError: (Object e) => _ignorePermission(e));
+  }
+
+  /// 시작할 때 서버에 연결하지 못해 내 정보 확인을 미뤘다면,
+  /// 서버에서 '문서 없음'이 확인된 순간 새로 만듦
+  void _createMyDocIfMissing(
+    String memberId,
+    DocumentSnapshot<Map<String, dynamic>> snap,
+  ) {
+    final user = _pendingUser;
+    if (user == null || memberId != user.uid || memberId != _uid) return;
+    if (snap.metadata.isFromCache) return; // 아직 서버 확인 전
+    _pendingUser = null;
+    _fire(
+      snap.reference.set({
+        'name': _initialName(user),
+        'hideAllDetails': false,
+        'defaultPrivate': false,
+        'teamIds': <String>[],
+      }),
+    );
   }
 
   StreamSubscription _watchMeetings(String teamId) {
